@@ -606,22 +606,24 @@ CV: ${cv.toFixed(2)}%`;
   showToast("✓ Gráficos gerados com sucesso");
 }
 
-function pValorAproximado(F, df1, df2){
-  // Aproximação estável para p-valor da distribuição F
-  if(F <= 0) return 1.0;
-  
-  let x = (df1 * F) / (df1 * F + df2);
-  let a = df1 / 2;
-  let b = df2 / 2;
-  
-  // Beta incompleta regularizada (aproximação melhorada)
-  let betaInc = Math.pow(1 - x, b);
-  for(let i = 0; i < 5; i++){
-    betaInc *= (1 + (a * x) / (b + i + 1));
-  }
-  
-  return Math.max(0, Math.min(1, betaInc));
+function logGamma(z) {
+ const c=[676.5203681218851,-1259.1392167224028,771.3234287776531,-176.6150291621406,12.507343278686905,-0.13857109526572012,9.984369578019572e-6,1.5056327351493116e-7];
+ if(z<0.5)return Math.log(Math.PI)-Math.log(Math.sin(Math.PI*z))-logGamma(1-z);
+ z-=1;let x=0.99999999999980993;for(let i=0;i<c.length;i++)x+=c[i]/(z+i+1);const t=z+7.5;return 0.5*Math.log(2*Math.PI)+(z+0.5)*Math.log(t)-t+Math.log(x);
 }
+
+function betaCF(a,b,x){
+ const eps=3e-14,tiny=1e-300;let qab=a+b,qap=a+1,qam=a-1,c=1,d=1-qab*x/qap;if(Math.abs(d)<tiny)d=tiny;d=1/d;let h=d;
+ for(let m=1;m<=10000;m++){let m2=2*m,aa=m*(b-m)*x/((qam+m2)*(a+m2));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;h*=d*c;aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;const delta=d*c;h*=delta;if(Math.abs(delta-1)<eps)return h;}return NaN;
+}
+
+function betaRegularizada(x,a,b){if(x<=0)return 0;if(x>=1)return 1;const front=Math.exp(logGamma(a+b)-logGamma(a)-logGamma(b)+a*Math.log(x)+b*Math.log1p(-x));const p=x<(a+1)/(a+b+2)?front*betaCF(a,b,x)/a:1-front*betaCF(b,a,1-x)/b;return Math.max(0,Math.min(1,p));}
+
+function pValorF(F,df1,df2){if(!(Number.isFinite(df1)&&Number.isFinite(df2)&&df1>0&&df2>0)||Number.isNaN(F)||F<0)return NaN;if(F===Infinity)return 0;if(F===0)return 1;return betaRegularizada(1/(1+(df1/df2)*F),df2/2,df1/2);}
+
+function estatisticaF(msBetween,msWithin){if(!Number.isFinite(msBetween)||!Number.isFinite(msWithin)||msBetween<0||msWithin<0)return NaN;if(msWithin===0)return msBetween===0?NaN:Infinity;return msBetween/msWithin;}
+
+function textoP(p){return Number.isFinite(p)?(p===0?"< limite numérico":p<0.0001?"< 0.0001":p.toFixed(4)):"indefinido";}
 
 function calcularEtaQuadrado(ssBetween, ssTotal){
   // Calcula tamanho do efeito (eta quadrado)
@@ -672,8 +674,8 @@ function anova(){
   let msBetween=ssBetween/dfBetween;
   let msWithin=ssWithin/dfWithin;
 
-  let F=msWithin===0?0:msBetween/msWithin;
-  let p=pValorAproximado(F, dfBetween, dfWithin);
+  let F=estatisticaF(msBetween, msWithin);
+  let p=pValorF(F, dfBetween, dfWithin);
   let ssTotal = ssBetween + ssWithin;
   let eta2 = calcularEtaQuadrado(ssBetween, ssTotal);
 
@@ -682,7 +684,7 @@ function anova(){
   document.getElementById("texto").innerText=`Teste ANOVA (One-Way - Tipo de Post)
 
 F = ${F.toFixed(4)}
-p ≈ ${p.toFixed(4)}
+p = ${textoP(p)}
 
 Graus de liberdade:
 Entre grupos: ${dfBetween}
@@ -699,11 +701,11 @@ Dentro: ${msWithin.toFixed(2)}
 
 Análise Inferencial:
 • Estatística F: ${F.toFixed(3)}
-• p-valor: ${p.toFixed(4)}
+• p-valor: ${textoP(p)}
 • Tamanho de efeito (η²): ${eta2.toFixed(3)} (${interpretacaoEta})
 
 Interpretação:
-${p<0.05?"✓ Diferença estatisticamente significativa (p < 0.05)":"✗ Sem diferença significativa (p ≥ 0.05)"}`;
+${!Number.isFinite(p)?"ANOVA indefinida: ausência de variação ou dados inválidos.":p<0.05?"✓ Diferença estatisticamente significativa (p < 0.05)":"Não há evidência de diferença significativa (p ≥ 0.05)"}`;
 
   showToast("✓ ANOVA concluída");
 }
@@ -751,8 +753,8 @@ function anovaTema(){
   let msBetween=ssBetween/dfBetween;
   let msWithin=ssWithin/dfWithin;
 
-  let F=msWithin===0?0:msBetween/msWithin;
-  let p=pValorAproximado(F, dfBetween, dfWithin);
+  let F=estatisticaF(msBetween, msWithin);
+  let p=pValorF(F, dfBetween, dfWithin);
   let ssTotal = ssBetween + ssWithin;
   let eta2 = calcularEtaQuadrado(ssBetween, ssTotal);
 
@@ -761,7 +763,7 @@ function anovaTema(){
   document.getElementById("texto").innerText=`Teste ANOVA (One-Way - Tema)
 
 F = ${F.toFixed(4)}
-p ≈ ${p.toFixed(4)}
+p = ${textoP(p)}
 
 Graus de liberdade:
 Entre grupos: ${dfBetween}
@@ -778,11 +780,11 @@ Dentro: ${msWithin.toFixed(2)}
 
 Análise Inferencial:
 • Estatística F: ${F.toFixed(3)}
-• p-valor: ${p.toFixed(4)}
+• p-valor: ${textoP(p)}
 • Tamanho de efeito (η²): ${eta2.toFixed(3)} (${interpretacaoEta})
 
 Interpretação:
-${p<0.05?"✓ Diferença estatisticamente significativa (p < 0.05)":"✗ Sem diferença significativa (p ≥ 0.05)"}`;
+${!Number.isFinite(p)?"ANOVA indefinida: ausência de variação ou dados inválidos.":p<0.05?"✓ Diferença estatisticamente significativa (p < 0.05)":"Não há evidência de diferença significativa (p ≥ 0.05)"}`;
 
   showToast("✓ ANOVA concluída");
 }
@@ -860,6 +862,7 @@ function exportarPDF(){
   });
 
   let anovaInfo = "";
+  let pAnova = NaN;
   if(Object.keys(grupos).length >= 2){
     let gruposArr=Object.values(grupos);
     let k=gruposArr.length;
@@ -880,8 +883,9 @@ function exportarPDF(){
     if(dfWithin>0){
       let msBetween=ssBetween/dfBetween;
       let msWithin=ssWithin/dfWithin;
-      let F=msWithin===0?0:msBetween/msWithin;
-      let p=pValorAproximado(F, dfBetween, dfWithin);
+      let F=estatisticaF(msBetween, msWithin);
+      let p=pValorF(F, dfBetween, dfWithin);
+      pAnova = p;
       let ssTotal = ssBetween + ssWithin;
       let eta2 = calcularEtaQuadrado(ssBetween, ssTotal);
       let interpretacaoEta = eta2 < 0.01 ? "negligível" : eta2 < 0.06 ? "pequeno" : eta2 < 0.14 ? "médio" : "grande";
@@ -890,9 +894,9 @@ function exportarPDF(){
 
 Análise Inferencial (ANOVA - Tipo de Post):
 • Estatística F: ${F.toFixed(3)}
-• p-valor: ${p.toFixed(4)}
+• p-valor: ${textoP(p)}
 • Tamanho de efeito (η²): ${eta2.toFixed(3)} (${interpretacaoEta})
-• Significância: ${p<0.05?"Significativa (p < 0.05)":"Não significativa (p ≥ 0.05)"}`;
+• Significância: ${!Number.isFinite(p)?"Indefinida":p<0.05?"Significativa (p < 0.05)":"Não significativa (p ≥ 0.05)"}`;
     }
   }
 
@@ -925,7 +929,7 @@ Análise Descritiva:
 
 DISCUSSÃO
 
-Os resultados demonstram diferença no desempenho entre os grupos analisados, com evidência estatística fornecida pelo teste ANOVA. O tamanho de efeito observado sugere impacto ${impactoTamanho} das variáveis independentes sobre o engajamento digital. A média de engajamento de ${m.toFixed(2)}% reflete a resposta da audiência aos conteúdos de saúde pública. O coeficiente de variação de ${cv.toFixed(2)}% ${cv < 20 ? "demonstra consistência" : "evidencia heterogeneidade"} na distribuição dos dados. Estes achados reforçam a complexidade multifatorial do engajamento em plataformas digitais de saúde.
+${!Number.isFinite(pAnova)?"Não foi possível obter uma inferência válida pela ANOVA.":pAnova<0.05?"A ANOVA indicou evidência de diferença entre pelo menos dois grupos, sob os pressupostos do teste.":"A ANOVA não forneceu evidência suficiente de diferença entre os grupos."} A associação observada não estabelece causalidade; a interpretação do tamanho de efeito deve considerar o η² apresentado. A média de engajamento de ${m.toFixed(2)}% reflete a resposta da audiência aos conteúdos de saúde pública. O coeficiente de variação de ${cv.toFixed(2)}% ${cv < 20 ? "demonstra consistência" : "evidencia heterogeneidade"} na distribuição dos dados. Estes achados reforçam a complexidade multifatorial do engajamento em plataformas digitais de saúde.
 
 CONCLUSÃO
 
