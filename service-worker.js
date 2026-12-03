@@ -1,4 +1,4 @@
-const CACHE_NAME = "pibic-pro-v2";
+const CACHE_NAME = "pibic-pro-v3-anova";
 
 // Arquivos essenciais
 const STATIC_ASSETS = [
